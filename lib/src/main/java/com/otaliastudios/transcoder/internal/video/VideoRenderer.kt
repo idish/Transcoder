@@ -30,12 +30,13 @@ class VideoRenderer(
     override val channel = this
 
     // frame drawer needs EGL context which is not created by us, so let's use by lazy.
-    private val frameDrawer by lazy {
+    private val frameDrawerLazy = lazy {
         val drawer = FrameDrawer()
         // flip y if we rotate by 180 (this should happen only when facing front camera
         drawer.setFlipY(extraRotation == 180 || flipY)
         drawer
     }
+    private val frameDrawer by frameDrawerLazy
 
     private lateinit var frameDropper: FrameDropper
 
@@ -132,6 +133,8 @@ class VideoRenderer(
     }
 
     override fun release() {
-        frameDrawer.release()
+        // A pipeline whose init failed before the decoder asked for our surface has no drawer to
+        // release, and creating one here would need an EGL context.
+        if (frameDrawerLazy.isInitialized()) frameDrawer.release()
     }
 }
