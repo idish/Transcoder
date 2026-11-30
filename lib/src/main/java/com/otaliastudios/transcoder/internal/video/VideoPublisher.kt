@@ -35,7 +35,9 @@ class VideoPublisher : Step<Long, Channel, EncoderData, EncoderChannel> {
     }
 
     override fun release() {
-        surface.release()
+        // The surface is missing when the pipeline's init failed before reaching us (an encoder
+        // that couldn't start); the EGL core still has to go.
+        if (this::surface.isInitialized) surface.release()
         core.release()
     }
 }

@@ -155,6 +155,8 @@ class Decoder(
             if (retry) {
                 retry = false
                 val mime = format.getString(MediaFormat.KEY_MIME)!!
+                // The replaced codec is unreachable after this: release it so it doesn't hold an instance.
+                try { codec.release() } catch (_: Exception) { }
                 codec = createDecoderByType(mime)
                 initialize(next)
                 return
@@ -286,12 +288,20 @@ class Decoder(
 
     override fun release() {
         log.i("release(): releasing codec. dequeuedInputs=$dequeuedInputs dequeuedOutputs=$dequeuedOutputs")
+        val name = try { codec.name } catch (_: Exception) { "unknown" }
+        // stop() throws for a codec that never started (or is in the error state); release it anyway,
+        // or it keeps its hardware instance until the GC finalizes it.
         try {
             codec.stop()
+        }
+        catch (e : Exception) {
+            eventListener?.onDecoderReleaseFailure(name, format, e)
+        }
+        try {
             codec.release()
         }
         catch (e : Exception) {
-            eventListener?.onDecoderReleaseFailure(codec.name, format, e)
+            eventListener?.onDecoderReleaseFailure(name, format, e)
         }
     }
 }
