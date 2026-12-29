@@ -12,8 +12,28 @@ class Pipeline private constructor(name: String, private val chain: List<AnyStep
     private var headIndex = 0
 
     init {
-        chain.zipWithNext().reversed().forEach { (first, next) ->
-            first.initialize(next = next.channel)
+        try {
+            chain.zipWithNext().reversed().forEach { (first, next) ->
+                first.initialize(next = next.channel)
+            }
+        } catch (e: Throwable) {
+            // Nothing holds a pipeline whose init threw, so nobody else can release its steps.
+            // The Decoder allocates its codec when it is constructed: a codec that fails to start
+            // (error 1100, ERROR_INSUFFICIENT_RESOURCE) would keep its hardware instance until the
+            // GC finalizes it, and the caller's retry would find even fewer codecs free.
+            releaseAfterFailedInit(e)
+            throw e
+        }
+    }
+
+    private fun releaseAfterFailedInit(cause: Throwable) {
+        chain.forEach { step ->
+            try {
+                step.release()
+            } catch (e: Exception) {
+                log.w("release() of ${step.name} after a failed init threw: $e")
+                cause.addSuppressed(e)
+            }
         }
     }
 
